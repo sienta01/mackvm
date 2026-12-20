@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# Swift / Xcode
+mac/.build/
+mac/build/
+mac/.swiftpm/
+xcuserdata/
+
+# .NET (windows-app/.gitignore covers bin, obj and dist)
+TestResults/
+
+# Editors
+.vscode/
+.vs/
+.idea/
+
+# Signing material and local settings
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+.env

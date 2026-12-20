@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MacKVM.Core/MacKVM.Core.csproj" />
+    <Project Path="src/MacKVM.Windows/MacKVM.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MacKVM.Core.Tests/MacKVM.Core.Tests.csproj" />
+  </Folder>
+</Solution>

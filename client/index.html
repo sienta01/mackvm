@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MacKVM</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Toolbar, only visible when not in fullscreen -->
+  <header id="toolbar" hidden>
+    <span id="tb-dot" class="dot"></span>
+    <span id="tb-title">MacKVM</span>
+    <span id="tb-detail" class="muted"></span>
+    <span class="spacer"></span>
+    <span class="muted hint">Ctrl+Alt+Shift+M: menu</span>
+    <button id="tb-fullscreen" class="primary" title="Fullscreen captures every key, including Win and Alt+Tab">Fullscreen</button>
+    <button id="tb-menu">Menu</button>
+    <button id="tb-disconnect">Disconnect</button>
+  </header>
+
+  <main id="stage">
+    <canvas id="screen" tabindex="0" aria-label="Mac screen"></canvas>
+    <div id="stage-message" hidden>
+      <div class="spinner"></div>
+      <p id="stage-text">Connecting…</p>
+      <button id="stage-cancel">Cancel</button>
+    </div>
+    <div id="stats" hidden></div>
+    <div id="banner" hidden></div>
+  </main>
+
+  <!-- Connect screen -->
+  <section id="connect" class="card-wrap">
+    <form id="connect-form" class="card" autocomplete="off">
+      <div class="brand">
+        <img src="icon.svg" alt="" width="40" height="40">
+        <div>
+          <h1>MacKVM</h1>
+          <p class="muted">This PC as the screen, keyboard and mouse of your Mac</p>
+        </div>
+      </div>
+      <label id="host-row">Mac address
+        <input id="host" required spellcheck="false" placeholder="Mac-mini.local or 169.254.x.x">
+      </label>
+      <label id="code-row">Access code
+        <input id="code" inputmode="numeric" maxlength="12" spellcheck="false" placeholder="Shown in the MacKVM menu on the Mac">
+      </label>
+      <label>Modifier keys
+        <select id="layout"></select>
+      </label>
+      <label class="check"><input type="checkbox" id="auto-fullscreen"> Go fullscreen after connecting</label>
+      <p id="connect-error" class="error" hidden></p>
+      <button type="submit" class="primary big">Connect</button>
+    </form>
+  </section>
+
+  <!-- Shown when the page is not a secure context or lacks WebCodecs -->
+  <section id="setup" class="card-wrap" hidden>
+    <div class="card wide">
+      <div class="brand">
+        <img src="icon.svg" alt="" width="40" height="40">
+        <div>
+          <h1>One more step</h1>
+          <p class="muted" id="setup-reason"></p>
+        </div>
+      </div>
+      <div id="native-app" hidden>
+        <p><b>Recommended: MacKVM for Windows.</b> <a href="MacKVM-x64.exe" download>Download MacKVM.exe</a> (most laptops) or the <a href="MacKVM-arm64.exe" download>ARM version</a> (Snapdragon laptops) and run it. Windows may warn about an unrecognized app: choose <i>More info → Run anyway</i>. It stays in the notification area, starts with Windows, and opens your Mac whenever the cable is plugged in.</p>
+        <p class="muted">Or use the browser view instead:</p>
+      </div>
+      <ol>
+        <li><a id="dl-setup" href="MacKVM-Setup.cmd" download>Download <b>MacKVM-Setup.cmd</b></a> and double-click it. Windows may warn that the file came from another computer: choose <i>Keep</i>, then <i>More info → Run anyway</i>. No administrator rights are needed.</li>
+        <li>That's it. From now on, plugging in the cable opens your Mac in its own window. You never need the Mac's address or access code on a direct cable. MacKVM is also in the Start menu.</li>
+      </ol>
+      <details>
+        <summary>Other options</summary>
+        <p>Prefer PowerShell? <a id="dl-ps1" href="Install-MacKVM.ps1" download>Download Install-MacKVM.ps1</a> and run <code>powershell -ExecutionPolicy Bypass -File Install-MacKVM.ps1</code>. Add <code>-NoAutoOpen</code> to open MacKVM only from the Start menu, or <code>-Uninstall</code> to remove it.</p>
+        <p>On another OS with Chrome, open <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>, add <code id="origin-text"></code>, and restart Chrome.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- In-session menu -->
+  <dialog id="menu">
+    <form method="dialog" class="menu-body">
+      <h2>MacKVM</h2>
+      <p id="menu-info" class="muted"></p>
+      <div class="menu-row">
+        <button type="button" id="m-fullscreen" class="primary">Fullscreen</button>
+        <button type="button" id="m-disconnect">Disconnect</button>
+      </div>
+      <h3>Send to the Mac</h3>
+      <div class="menu-grid">
+        <button type="button" data-combo="cmd+opt+esc">Force Quit… ⌘⌥⎋</button>
+        <button type="button" data-combo="ctrl+cmd+q">Lock Screen ⌃⌘Q</button>
+        <button type="button" data-combo="cmd+space">Spotlight ⌘Space</button>
+        <button type="button" data-combo="ctrl+up">Mission Control ⌃↑</button>
+        <button type="button" data-combo="cmd+tab">App Switcher ⌘⇥</button>
+        <button type="button" data-combo="cmd+shift+4">Screenshot ⌘⇧4</button>
+      </div>
+      <h3>Settings</h3>
+      <label>Modifier keys <select id="m-layout"></select></label>
+      <label>Scroll speed <input type="range" id="m-scroll" min="0.25" max="3" step="0.25"> <span id="m-scroll-value"></span></label>
+      <label class="check"><input type="checkbox" id="m-audio"> Play the Mac's audio</label>
+      <label class="check"><input type="checkbox" id="m-clipboard"> Sync clipboard (text)</label>
+      <label class="check"><input type="checkbox" id="m-stats"> Show statistics</label>
+      <p class="muted small">Leave fullscreen by holding <kbd>Esc</kbd> for two seconds. Open this menu with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>.</p>
+      <div class="menu-row end"><button value="close" class="primary">Done</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" hidden></div>
+
+  <script src="keymap.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
