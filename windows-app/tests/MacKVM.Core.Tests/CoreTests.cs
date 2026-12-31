@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using MacKVM.Core;
 
@@ -156,6 +157,44 @@ public class DiscoveryTests
         var targets = MacDiscovery.ProbeTargets(new[] { "10.1.2.3" });
         Assert.Contains(IPAddress.Broadcast, targets);
         Assert.Contains(IPAddress.Parse("10.1.2.3"), targets);
+    }
+
+    [Fact]
+    public async Task RemembersWhereTheMacsAnswerArrived()
+    {
+        using var mac = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var discovery = new MacDiscovery(((IPEndPoint)mac.Client.LocalEndPoint!).Port);
+        var find = discovery.FindAsync(TimeSpan.FromSeconds(3), new[] { "127.0.0.1" });
+        var probe = await mac.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        await mac.SendAsync(Encoding.UTF8.GetBytes("{\"service\":\"mackvm\",\"port\":7878}"), probe.RemoteEndPoint);
+
+        var via = (await find)?.Via;
+        Assert.NotNull(via);
+        Assert.Equal(IPAddress.Loopback, via!.Address);
+        Assert.True(via.Interface > 0);
+    }
+
+    [Fact]
+    public async Task ConnectsFromWhereTheAnswerArrived()
+    {
+        using var mac = new TcpListener(IPAddress.Loopback, 0);
+        mac.Start();
+        var uri = new Uri($"ws://127.0.0.1:{((IPEndPoint)mac.LocalEndpoint).Port}/ws");
+        var screen = new ClientScreen(1920, 1080, 1);
+
+        // 192.0.2.1 (reserved for documentation) is never an address of this computer.
+        await using var elsewhere = new KvmClient();
+        await Assert.ThrowsAnyAsync<Exception>(() => elsewhere.ConnectAsync(uri, null, screen, "test", new LocalLink(IPAddress.Parse("192.0.2.1"), 1)));
+        Assert.False(mac.Pending());
+
+        using var stop = new CancellationTokenSource();
+        await using var client = new KvmClient();
+        var loopback = System.Net.NetworkInformation.NetworkInterface.LoopbackInterfaceIndex;
+        var connect = client.ConnectAsync(uri, null, screen, "test", new LocalLink(IPAddress.Loopback, loopback), stop.Token);
+        using var accepted = await mac.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(IPAddress.Loopback, ((IPEndPoint)accepted.Client.RemoteEndPoint!).Address);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<Exception>(() => connect);
     }
 }
 

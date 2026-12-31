@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
@@ -36,15 +37,18 @@ public sealed class KvmClient : IAsyncDisposable
     private long bytesReceived;
     private int closedRaised;
 
+    private const SocketOptionName IpUnicastIf = (SocketOptionName)31;  // ws2ipdef.h; not named in .NET
+
     private readonly record struct Outgoing(byte[] Data, WebSocketMessageType Type);
 
-    public async Task ConnectAsync(Uri uri, string? accessCode, ClientScreen screen, string clientName, CancellationToken ct = default)
+    /// <param name="via">The adapter to connect from (see <see cref="MacEndpoint.Via"/>); null lets the system choose.</param>
+    public async Task ConnectAsync(Uri uri, string? accessCode, ClientScreen screen, string clientName, LocalLink? via = null, CancellationToken ct = default)
     {
         // Our own TCP connect: no proxy for a cable address, and Nagle off for low latency.
         invoker = new HttpMessageInvoker(new SocketsHttpHandler
         {
             UseProxy = false,
-            ConnectCallback = ConnectWithNoDelayAsync,
+            ConnectCallback = (context, token) => ConnectWithNoDelayAsync(context, via, token),
         });
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
@@ -65,11 +69,21 @@ public sealed class KvmClient : IAsyncDisposable
         });
     }
 
-    private static async ValueTask<Stream> ConnectWithNoDelayAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    private static async ValueTask<Stream> ConnectWithNoDelayAsync(SocketsHttpConnectionContext context, LocalLink? via, CancellationToken ct)
     {
-        var tcp = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        var tcp = via == null
+            ? new Socket(SocketType.Stream, ProtocolType.Tcp)
+            : new Socket(via.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         try
         {
+            tcp.NoDelay = true;
+            if (via != null)
+            {
+                // The address picks the source, IP_UNICAST_IF the adapter it leaves from.
+                if (OperatingSystem.IsWindows())
+                    tcp.SetSocketOption(SocketOptionLevel.IP, IpUnicastIf, IPAddress.HostToNetworkOrder(via.Interface));
+                tcp.Bind(new IPEndPoint(via.Address, 0));
+            }
             await tcp.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
             return new NetworkStream(tcp, ownsSocket: true);
         }

@@ -186,18 +186,19 @@ internal sealed class ViewerForm : Form
         c.StatusReceived += (level, message) => Ui(() => { if (level == "error") ShowStatus(message); else Log.Info($"Mac: {message}"); });
         c.ErrorReceived += (reason, message) => Ui(() => OnServerError(reason, message));
         c.Closed += failure => Ui(() => OnClosed(c, failure));
+        var from = mac.Via == null ? "" : $" from {mac.Via}; self-assigned adapters: {MacDiscovery.SelfAssignedAdapters()}";
         try
         {
-            await c.ConnectAsync(mac.WebSocketUri, settings.AccessCode, CurrentScreen(), ClientName);
+            await c.ConnectAsync(mac.WebSocketUri, settings.AccessCode, CurrentScreen(), ClientName, mac.Via);
             settings.LastAddress = mac.Address;
             settings.LastPort = mac.Port;
             if (!string.IsNullOrEmpty(mac.Host)) settings.LastHost = mac.Host;
             settings.Save(settingsPath);
-            Log.Info($"Connected to {mac.Name} at {mac.Address}:{mac.Port}");
+            Log.Info($"Connected to {mac.Name} at {mac.Address}:{mac.Port}{from}");
         }
         catch (Exception e)
         {
-            Log.Error($"Could not connect to {mac.Address}:{mac.Port}", e);
+            Log.Error($"Could not connect to {mac.Address}:{mac.Port}{from}", e);
             if (client == c) client = null;
             await c.DisposeAsync();
             ShowStatus($"Could not connect to {mac.Name}. Trying again…");
