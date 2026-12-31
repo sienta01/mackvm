@@ -6,9 +6,22 @@ using System.Text.Json;
 
 namespace MacKVM.Core;
 
+/// <summary>This computer's end of the link to the Mac: its address there, and that adapter's index.</summary>
+public sealed record LocalLink(IPAddress Address, int Interface)
+{
+    public override string ToString() => $"{Address} (interface {Interface})";
+}
+
 /// <summary>A Mac that answered discovery.</summary>
 public sealed record MacEndpoint(string Address, int Port, string Name, string Host, bool CodeRequired)
 {
+    /// <summary>
+    /// Where the answer arrived, or null for an address typed by the user. Connect from here:
+    /// several adapters can have a 169.254.x.x address (Tailscale's does while it is offline),
+    /// and Windows may otherwise pick one that doesn't lead to the Mac.
+    /// </summary>
+    public LocalLink? Via { get; init; }
+
     public Uri WebSocketUri => new($"ws://{(Address.Contains(':') ? $"[{Address}]" : Address)}:{Port}/ws");
     public Uri PageUri => new($"http://{(Address.Contains(':') ? $"[{Address}]" : Address)}:{Port}/");
 }
@@ -30,6 +43,7 @@ public sealed class MacDiscovery : IDisposable
     {
         Port = port;
         udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
+        udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, true);
     }
 
     /// <summary>Sends one round of probes. Never blocks for long.</summary>
@@ -46,13 +60,16 @@ public sealed class MacDiscovery : IDisposable
     public List<MacEndpoint> ReadReplies()
     {
         var replies = new List<MacEndpoint>();
+        var buffer = new byte[2048];
         while (udp.Available > 0)
         {
             try
             {
-                var from = new IPEndPoint(IPAddress.Any, 0);
-                var data = udp.Receive(ref from);
-                if (ParseReply(data, from.Address) is { } mac) replies.Add(mac);
+                var flags = SocketFlags.None;
+                EndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                int count = udp.Client.ReceiveMessageFrom(buffer, 0, buffer.Length, ref flags, ref from, out var arrival);
+                if (ParseReply(buffer[..count], ((IPEndPoint)from).Address) is { } mac)
+                    replies.Add(mac with { Via = new LocalLink(arrival.Address, arrival.Interface) });
             }
             catch (SocketException) { break; }
         }
@@ -151,6 +168,24 @@ public sealed class MacDiscovery : IDisposable
             }
         }
         return targets.Distinct().ToList();
+    }
+
+    /// <summary>The adapters with a self-assigned address, for the log.</summary>
+    public static string SelfAssignedAdapters()
+    {
+        var found = new List<string>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up) continue;
+            try
+            {
+                foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && ua.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                        found.Add($"{nic.Name} {ua.Address}");
+            }
+            catch (NetworkInformationException) { }
+        }
+        return found.Count == 0 ? "none" : string.Join(", ", found);
     }
 
     public void Dispose() => udp.Dispose();

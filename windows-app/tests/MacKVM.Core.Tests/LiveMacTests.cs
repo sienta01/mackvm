@@ -23,7 +23,7 @@ public class LiveMacTests(ITestOutputHelper output)
         using var discovery = new MacDiscovery(port);
         var mac = await discovery.FindAsync(TimeSpan.FromSeconds(3), new[] { "127.0.0.1" });
         Assert.NotNull(mac);
-        output.WriteLine($"Found {mac!.Name} at {mac.Address}:{mac.Port} (code required: {mac.CodeRequired})");
+        output.WriteLine($"Found {mac!.Name} at {mac.Address}:{mac.Port} via {mac.Via} (code required: {mac.CodeRequired})");
 
         await using var client = new KvmClient();
         var welcome = new TaskCompletionSource<string>();
@@ -35,7 +35,7 @@ public class LiveMacTests(ITestOutputHelper output)
         client.VideoFrameReceived += f => frames.Enqueue(f);
         client.ErrorReceived += (reason, message) => error = $"{reason}: {message}";
 
-        await client.ConnectAsync(mac.WebSocketUri, null, new ClientScreen(1920, 1080, 1), "Windows app live test");
+        await client.ConnectAsync(mac.WebSocketUri, null, new ClientScreen(1920, 1080, 1), "Windows app live test", mac.Via);
         Assert.Equal(mac.Name, await welcome.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         var cfg = await config.Task.WaitAsync(TimeSpan.FromSeconds(5));
         output.WriteLine($"Video: {cfg.Codec} {cfg.Width}x{cfg.Height}");
