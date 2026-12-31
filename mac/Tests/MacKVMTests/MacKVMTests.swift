@@ -138,6 +138,50 @@ final class DirectLinkTests: XCTestCase {
     }
 }
 
+/// Discovery must answer on the interface the request came from: with several 169.254.x.x
+/// interfaces, the routing table alone can send the answer away from the cable.
+final class DiscoveryInterfaceTests: XCTestCase {
+    private func openSocket() throws -> (fd: Int32, address: sockaddr_in) {
+        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        var timeout = timeval(tv_sec: 2, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, length) == 0 ? getsockname(fd, $0, &length) : -1 }
+        }
+        XCTAssertEqual(result, 0)
+        return (fd, address)
+    }
+
+    func testAnswersOnTheInterfaceTheRequestCameFrom() throws {
+        let mac = try openSocket(), laptop = try openSocket()
+        defer { close(mac.fd); close(laptop.fd) }
+        let loopback = if_nametoindex("lo0")
+        DiscoveryResponder.reportArrivalInterface(mac.fd)
+
+        XCTAssertTrue(DiscoveryResponder.send(Data("MACKVM-DISCOVER 1".utf8), to: mac.address, interface: 0, from: laptop.fd))
+        let request = try XCTUnwrap(DiscoveryResponder.receive(mac.fd))
+        XCTAssertEqual(String(decoding: request.data, as: UTF8.self), "MACKVM-DISCOVER 1")
+        XCTAssertEqual(request.interface, loopback)
+        XCTAssertEqual(request.sender.sin_port, laptop.address.sin_port)
+
+        XCTAssertTrue(DiscoveryResponder.send(Data("reply".utf8), to: request.sender, interface: request.interface, from: mac.fd))
+        XCTAssertEqual(try XCTUnwrap(DiscoveryResponder.receive(laptop.fd)).data, Data("reply".utf8))
+    }
+
+    func testTheInterfaceOverridesTheRoutingTable() throws {
+        let mac = try openSocket()
+        defer { close(mac.fd) }
+        XCTAssertFalse(DiscoveryResponder.send(Data("reply".utf8), to: mac.address, interface: 0xFFFF, from: mac.fd),
+                       "An interface that does not exist must not fall back to the routing table")
+    }
+}
+
 /// Creates a real virtual display next to the Mac's monitor, so it only runs when asked:
 /// MACKVM_DISPLAY_TEST=1 swift test --filter MonitorTests
 final class MonitorTests: XCTestCase {
